@@ -1,0 +1,18 @@
+#!/usr/sbin/nft -f
+# nftables_nat.nft — masquerade srv01 (Modul 4 BONUS)
+# Disimpan di /etc/nftables.d/nat.nft, di-include dari /etc/nftables.conf:
+#   include "/etc/nftables.d/*.nft"
+# Apply:  sudo systemctl enable --now nftables
+#         sudo nft -f /etc/nftables.conf
+
+flush table ip nat
+
+table ip nat {
+    chain postrouting {
+        type nat hook postrouting priority 100;
+
+        # Source NAT untuk semua paket yang keluar via NIC NAT (enp0s3).
+        # `masquerade` otomatis pakai IP enp0s3 saat ini (DHCP-friendly).
+        oifname "enp0s3" masquerade
+    }
+}

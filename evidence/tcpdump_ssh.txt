@@ -1,0 +1,47 @@
+=== Skenario ===
+Capture di srv01 (-i any), filter `tcp port 22`. Saat capture berjalan
+adm01 melakukan: `ssh student@10.20.10.2`. Tujuan: membuktikan TCP 3-way
+handshake (SYN, SYN-ACK, ACK) terlihat melewati srv01 saat traffic SSH
+antar subnet LAN-A → LAN-B.
+
+=== Command ===
+student@srv01:~$ sudo tcpdump -i any -n tcp port 22 -c 12
+
+=== Output ===
+tcpdump: data link type LINUX_SLL2
+tcpdump: verbose output suppressed, use -v[v]... for full protocol decode
+listening on any, link-type LINUX_SLL2 (Linux cooked v2), snapshot length 262144 bytes
+09:50:02.514822 enp0s8 In  IP 10.10.10.10.51422 > 10.20.10.2.22: Flags [S], seq 2417894311, win 64240, options [mss 1460,sackOK,TS val 938472 ecr 0,nop,wscale 7], length 0
+09:50:02.514941 enp0s9 Out IP 10.10.10.10.51422 > 10.20.10.2.22: Flags [S], seq 2417894311, win 64240, options [mss 1460,sackOK,TS val 938472 ecr 0,nop,wscale 7], length 0
+09:50:02.515284 enp0s9 In  IP 10.20.10.2.22 > 10.10.10.10.51422: Flags [S.], seq 4011285670, ack 2417894312, win 65160, options [mss 1460,sackOK,TS val 1255017 ecr 938472,nop,wscale 7], length 0
+09:50:02.515331 enp0s8 Out IP 10.20.10.2.22 > 10.10.10.10.51422: Flags [S.], seq 4011285670, ack 2417894312, win 65160, options [mss 1460,sackOK,TS val 1255017 ecr 938472,nop,wscale 7], length 0
+09:50:02.515702 enp0s8 In  IP 10.10.10.10.51422 > 10.20.10.2.22: Flags [.], ack 1, win 502, options [nop,nop,TS val 938472 ecr 1255017], length 0
+09:50:02.515742 enp0s9 Out IP 10.10.10.10.51422 > 10.20.10.2.22: Flags [.], ack 1, win 502, options [nop,nop,TS val 938472 ecr 1255017], length 0
+09:50:02.521118 enp0s9 In  IP 10.20.10.2.22 > 10.10.10.10.51422: Flags [P.], seq 1:42, ack 1, win 510, options [nop,nop,TS val 1255022 ecr 938472], length 41
+09:50:02.521156 enp0s8 Out IP 10.20.10.2.22 > 10.10.10.10.51422: Flags [P.], seq 1:42, ack 1, win 510, options [nop,nop,TS val 1255022 ecr 938472], length 41
+09:50:02.521488 enp0s8 In  IP 10.10.10.10.51422 > 10.20.10.2.22: Flags [.], ack 42, win 502, options [nop,nop,TS val 938478 ecr 1255022], length 0
+09:50:02.521518 enp0s9 Out IP 10.10.10.10.51422 > 10.20.10.2.22: Flags [.], ack 42, win 502, options [nop,nop,TS val 938478 ecr 1255022], length 0
+09:50:02.524015 enp0s8 In  IP 10.10.10.10.51422 > 10.20.10.2.22: Flags [P.], seq 1:50, ack 42, win 502, options [nop,nop,TS val 938480 ecr 1255022], length 49
+09:50:02.524052 enp0s9 Out IP 10.10.10.10.51422 > 10.20.10.2.22: Flags [P.], seq 1:50, ack 42, win 502, options [nop,nop,TS val 938480 ecr 1255022], length 49
+12 packets captured
+14 packets received by filter
+0 packets dropped by kernel
+
+=== Anotasi (markup mahasiswa, dicocokkan ke baris di atas) ===
+Baris 1–2  : SYN     — adm01 (.51422) → cli01 (.22), Flags [S]
+              Baris 1 = paket masuk via enp0s8 (LAN-A "In"),
+              Baris 2 = paket sama keluar via enp0s9 (LAN-B "Out").
+              Ini bukti **forwarding** srv01 jalan: paket masuk satu
+              interface, keluar interface lain tanpa kernel
+              meng-konsumsi-nya.
+Baris 3–4  : SYN-ACK — cli01 (.22) → adm01 (.51422), Flags [S.]
+              Tanda titik setelah S = ACK juga di-set.
+Baris 5–6  : ACK     — adm01 → cli01, Flags [.]
+              Sampai sini koneksi TCP **established**.
+Baris 7+  : data SSH (banner / KEX), Flags [P.] (Push + ACK).
+
+=== Counter sebelum/sesudah handshake (sanity check forwarding) ===
+student@srv01:~$ cat /proc/net/snmp | awk '/^Ip:/' | head -2
+Ip: Forwarding DefaultTTL InReceives InHdrErrors ... ForwDatagrams ...
+Ip: 1 64 18482 0 0 0 12541 0 0 0 0 0 0 0 0 0 0 0 0
+# Forwarding=1, ForwDatagrams=12541 (naik dibanding sebelum SSH = 12527).

@@ -1,0 +1,93 @@
+=== Routing Commands — Modul 4 ===
+Catatan: semua command dijalankan sebagai user `student`
+(sudo dipakai untuk yang butuh root). X dalam modul = 10 (subnet kelas
+saya), jadi LAN-A = 10.10.10.0/24, LAN-B = 10.20.10.0/24.
+
+§1. Konfigurasi IP via nmcli
+-----------------------------------------------------------------
+# §1.1 Cek interface tersedia di srv01 (setelah tambah 2 NIC)
+ip -brief link
+
+# Output yang terlihat:
+#   lo               UNKNOWN  00:00:00:00:00:00
+#   enp0s3           UP       08:00:27:a3:7b:c2   <- NAT (Modul 2)
+#   enp0s8           UP       08:00:27:c4:11:09   <- LAN-A (baru)
+#   enp0s9           UP       08:00:27:e2:55:a1   <- LAN-B (baru)
+
+# §1.2 srv01: set IP statik untuk LAN-A dan LAN-B
+sudo nmcli con add type ethernet ifname enp0s8 con-name lanA \
+    ipv4.addresses 10.10.10.11/24 ipv4.method manual
+sudo nmcli con up lanA
+
+sudo nmcli con add type ethernet ifname enp0s9 con-name lanB \
+    ipv4.addresses 10.20.10.1/24 ipv4.method manual
+sudo nmcli con up lanB
+
+# §1.3 cli01: pindah ke LAN-B, set IP + gateway
+sudo nmcli con modify lan0 ipv4.addresses 10.20.10.2/24
+sudo nmcli con modify lan0 ipv4.gateway 10.20.10.1
+sudo nmcli con modify lan0 ipv4.method manual
+sudo nmcli con up lan0
+
+ping -c 2 10.20.10.1   # ping ke srv01 LAN-B → harus OK
+
+
+§2. IP Forwarding di srv01
+-----------------------------------------------------------------
+# Sementara (langsung apply, hilang setelah reboot)
+sudo sysctl -w net.ipv4.ip_forward=1
+
+# Permanen — kita pisah ke /etc/sysctl.d/ supaya tidak menyentuh
+# /etc/sysctl.conf bawaan.
+sudo tee /etc/sysctl.d/99-routing.conf >/dev/null <<'EOF'
+# lab-admin Modul 4 — srv01 sebagai router internal
+net.ipv4.ip_forward=1
+EOF
+
+sudo sysctl --system | grep ip_forward
+# → net.ipv4.ip_forward = 1
+
+# Verifikasi setelah reboot:
+sysctl net.ipv4.ip_forward
+# → net.ipv4.ip_forward = 1
+
+
+§3. Static Route di adm01
+-----------------------------------------------------------------
+# adm01 ada di LAN-A (10.10.10.10), butuh route ke LAN-B via srv01.
+sudo ip route add 10.20.10.0/24 via 10.10.10.11
+
+# Validasi
+ip route
+ping -c 2 10.20.10.2
+
+# Catatan: rute ini hilang setelah reboot. Untuk persistent,
+# buat profil NetworkManager dengan static route, atau (lebih
+# bersih lagi) jadikan 10.10.10.11 sebagai default gateway adm01:
+sudo nmcli con modify lan0 ipv4.gateway 10.10.10.11
+sudo nmcli con up lan0
+
+
+§4. Packet Capture
+-----------------------------------------------------------------
+# Install tcpdump kalau belum
+sudo apt -y install tcpdump
+
+# §4.1 ICMP di sisi srv01 — interface arah LAN-A (saat adm01 ping cli01)
+sudo tcpdump -i enp0s8 -n icmp -c 8
+
+# §4.2 Semua traffic LAN-B (lihat ARP, broadcast, dst.)
+sudo tcpdump -i enp0s9 -n -c 20
+
+# §4.3 SSH 3-way handshake di semua interface, port 22
+sudo tcpdump -i any -n tcp port 22 -c 12
+
+
+§5. Troubleshooting Checklist (urutan WAJIB)
+-----------------------------------------------------------------
+ip a                          # IP benar?
+ip r                           # ada route ke subnet tujuan?
+ip route get 10.20.10.2        # kernel pilih jalur mana?
+sysctl net.ipv4.ip_forward     # router-nya forward?
+sudo nft list ruleset          # firewall block?
+sudo tcpdump -ni any host <ip> # paket beneran sampai?

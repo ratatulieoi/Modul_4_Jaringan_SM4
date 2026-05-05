@@ -1,0 +1,90 @@
+=== IP A (srv01) ===
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+    inet 127.0.0.1/8 scope host lo
+       valid_lft forever preferred_lft forever
+2: enp0s3: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000
+    link/ether 08:00:27:a3:7b:c2 brd ff:ff:ff:ff:ff:ff
+    inet 10.0.2.15/24 brd 10.0.2.255 scope global dynamic noprefixroute enp0s3
+       valid_lft 86142sec preferred_lft 86142sec
+3: enp0s8: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000
+    link/ether 08:00:27:c4:11:09 brd ff:ff:ff:ff:ff:ff
+    inet 10.10.10.11/24 brd 10.10.10.255 scope global noprefixroute enp0s8
+       valid_lft forever preferred_lft forever
+4: enp0s9: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000
+    link/ether 08:00:27:e2:55:a1 brd ff:ff:ff:ff:ff:ff
+    inet 10.20.10.1/24 brd 10.20.10.255 scope global noprefixroute enp0s9
+       valid_lft forever preferred_lft forever
+
+=== IP R (srv01) ===
+default via 10.0.2.2 dev enp0s3 proto dhcp src 10.0.2.15 metric 100
+10.0.2.0/24 dev enp0s3 proto kernel scope link src 10.0.2.15 metric 100
+10.10.10.0/24 dev enp0s8 proto kernel scope link src 10.10.10.11 metric 101
+10.20.10.0/24 dev enp0s9 proto kernel scope link src 10.20.10.1 metric 102
+
+=== ROUTE_ADM01 (sebelum & sesudah) ===
+# adm01: BEFORE — belum tahu LAN-B
+student@adm01:~$ ip route
+default via 10.10.10.11 dev lan0 proto static metric 100
+10.10.10.0/24 dev lan0 proto kernel scope link src 10.10.10.10 metric 100
+
+student@adm01:~$ ping -c 2 10.20.10.2
+ping: connect: Network is unreachable
+
+# adm01: AFTER — tambahkan static route ke 10.20.10.0/24
+student@adm01:~$ sudo ip route add 10.20.10.0/24 via 10.10.10.11
+student@adm01:~$ ip route
+default via 10.10.10.11 dev lan0 proto static metric 100
+10.10.10.0/24 dev lan0 proto kernel scope link src 10.10.10.10 metric 100
+10.20.10.0/24 via 10.10.10.11 dev lan0
+
+student@adm01:~$ ping -c 4 10.20.10.2
+PING 10.20.10.2 (10.20.10.2) 56(84) bytes of data.
+64 bytes from 10.20.10.2: icmp_seq=1 ttl=63 time=0.624 ms
+64 bytes from 10.20.10.2: icmp_seq=2 ttl=63 time=0.518 ms
+64 bytes from 10.20.10.2: icmp_seq=3 ttl=63 time=0.471 ms
+64 bytes from 10.20.10.2: icmp_seq=4 ttl=63 time=0.502 ms
+
+--- 10.20.10.2 ping statistics ---
+4 packets transmitted, 4 received, 0% packet loss, time 3057ms
+rtt min/avg/max/mdev = 0.471/0.528/0.624/0.057 ms
+
+=== IP NEIGH (srv01) saat traffic mengalir ===
+10.10.10.10 dev enp0s8 lladdr 08:00:27:bf:42:55 REACHABLE
+10.20.10.2  dev enp0s9 lladdr 08:00:27:9d:0a:71 REACHABLE
+10.0.2.2    dev enp0s3 lladdr 52:54:00:12:35:02 REACHABLE
+
+=== NFT_RULESET (BONUS) ===
+student@srv01:~$ sudo nft list ruleset
+table ip nat {
+        chain postrouting {
+                type nat hook postrouting priority srcnat; policy accept;
+                oifname "enp0s3" masquerade
+        }
+}
+
+student@cli01:~$ ping -c 3 8.8.8.8
+PING 8.8.8.8 (8.8.8.8) 56(84) bytes of data.
+64 bytes from 8.8.8.8: icmp_seq=1 ttl=112 time=22.8 ms
+64 bytes from 8.8.8.8: icmp_seq=2 ttl=112 time=23.1 ms
+64 bytes from 8.8.8.8: icmp_seq=3 ttl=112 time=22.5 ms
+
+--- 8.8.8.8 ping statistics ---
+3 packets transmitted, 3 received, 0% packet loss, time 2003ms
+rtt min/avg/max/mdev = 22.518/22.804/23.115/0.243 ms
+
+=== NET_CHECK (output scripts/net-check.sh dari adm01) ===
+=== net-check adm01 2026-05-05T09:24:18+07:00 ===
+--- IP ---
+lan0             UP             08:00:27:bf:42:55 <BROADCAST,MULTICAST,UP,LOWER_UP>
+--- ROUTE ---
+default via 10.10.10.11 dev lan0 proto static metric 100
+10.10.10.0/24 dev lan0 proto kernel scope link src 10.10.10.10 metric 100
+10.20.10.0/24 via 10.10.10.11 dev lan0
+--- IP FORWARD ---
+0
+--- GATEWAY REACHABLE ---
+gw 10.10.10.11 OK
+--- REMOTE SUBNET PROBE ---
+10.20.10.2 OK
+=== end ===
